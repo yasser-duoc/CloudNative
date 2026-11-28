@@ -48,6 +48,7 @@ services:
       SPRING_RABBITMQ_PORT: 5672
       SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-digitalfix}
       SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-digitalfix}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
     ports:
       - "8081:8081"
     mem_limit: 320m
@@ -110,6 +111,22 @@ services:
     networks:
       - digitalfix-net
 
+  ms-digitalfix-kafkaadmin:
+    build:
+      context: ../backend/ms-digitalfix-kafkaadmin
+    environment:
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=55 -XX:InitialRAMPercentage=15 -XX:+UseSerialGC"
+      AZURE_TENANT_ID: ${AZURE_TENANT_ID}
+      AZURE_API_CLIENT_ID: ${AZURE_API_CLIENT_ID}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    ports:
+      - "8087:8087"
+    mem_limit: 320m
+    mem_reservation: 192m
+    restart: unless-stopped
+    networks:
+      - digitalfix-net
+
   ms-digitalfix-audit:
     build:
       context: ../backend/ms-digitalfix-audit
@@ -120,6 +137,7 @@ services:
       POSTGRES_JDBC_URL: jdbc:postgresql://postgres:5432/audit_db
       POSTGRES_USER: ${POSTGRES_USER:-digitalfix}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-digitalfix}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
     ports:
       - "8084:8084"
     mem_limit: 256m
@@ -138,6 +156,7 @@ services:
       POSTGRES_JDBC_URL: jdbc:postgresql://postgres:5432/report_db
       POSTGRES_USER: ${POSTGRES_USER:-digitalfix}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-digitalfix}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
     ports:
       - "8085:8085"
     mem_limit: 256m
