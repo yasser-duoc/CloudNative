@@ -34,7 +34,7 @@ class TicketGenerationListenerTest {
                 "evt-2", "WORK_ORDER_CREATED", 10L, "CREADA",
                 "Cliente Test", "cliente@test.cl", "tester@digitalfix.cl", Instant.now());
 
-        listener.onWorkOrderCreated(event, channel, 3L);
+        listener.onWorkOrderAssigned(event, channel, 3L);
 
         verify(ticketGenerationService).generate(any(WorkOrderEvent.class));
         verify(channel).basicAck(3L, false);
@@ -46,7 +46,7 @@ class TicketGenerationListenerTest {
                 "evt-3", "WORK_ORDER_CREATED", null, "CREADA",
                 "Cliente Test", "cliente@test.cl", "tester@digitalfix.cl", Instant.now());
 
-        listener.onWorkOrderCreated(invalid, channel, 4L);
+        listener.onWorkOrderAssigned(invalid, channel, 4L);
 
         verify(channel).basicNack(4L, false, false);
         verify(channel, never()).basicAck(4L, false);

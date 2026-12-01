@@ -7,6 +7,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.client.RestClient;
@@ -35,6 +36,26 @@ public class ReportProxyController {
                 .uri("/api/report/kpis/raw")
                 .header(HttpHeaders.AUTHORIZATION, bearer(jwt))
                 .exchange((request, response) -> sanitizedResponse(response));
+    }
+
+    @GetMapping("/workorders/{id}/pdf")
+    public ResponseEntity<byte[]> pdf(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt) {
+        return reportClient.get()
+                .uri("/api/report/workorders/{id}/pdf", id)
+                .header(HttpHeaders.AUTHORIZATION, bearer(jwt))
+                .exchange((request, response) -> {
+                    byte[] body = response.getBody().readAllBytes();
+                    ResponseEntity.BodyBuilder result = ResponseEntity.status(response.getStatusCode());
+                    MediaType contentType = response.getHeaders().getContentType();
+                    if (response.getStatusCode().is2xxSuccessful()) {
+                        result.contentType(MediaType.APPLICATION_PDF)
+                                .header(HttpHeaders.CONTENT_DISPOSITION,
+                                        "attachment; filename=\"work-order-" + id + ".pdf\"");
+                    } else if (contentType != null) {
+                        result.contentType(contentType);
+                    }
+                    return result.body(body);
+                });
     }
 
     private String bearer(Jwt jwt) {

@@ -38,22 +38,11 @@ public class WorkOrderNotificationListener {
         this.notificationService = notificationService;
     }
 
-    @RabbitListener(queues = RabbitMQConfig.CREATED_QUEUE)
-    public void onWorkOrderCreated(WorkOrderEvent event, Channel channel,
-                                   @Header(name = AmqpHeaders.DELIVERY_TAG) long deliveryTag) throws IOException {
-        consume(RabbitMQConfig.CREATED_QUEUE, event, channel, deliveryTag, true);
-    }
-
-    @RabbitListener(queues = RabbitMQConfig.STATUS_QUEUE)
-    public void onWorkOrderStatusChanged(WorkOrderEvent event, Channel channel,
-                                         @Header(name = AmqpHeaders.DELIVERY_TAG) long deliveryTag) throws IOException {
-        consume(RabbitMQConfig.STATUS_QUEUE, event, channel, deliveryTag, true);
-    }
-
-    @RabbitListener(queues = RabbitMQConfig.COMPLETED_QUEUE)
-    public void onWorkOrderCompleted(WorkOrderEvent event, Channel channel,
-                                     @Header(name = AmqpHeaders.DELIVERY_TAG) long deliveryTag) throws IOException {
-        consume(RabbitMQConfig.COMPLETED_QUEUE, event, channel, deliveryTag, false);
+    @RabbitListener(queues = RabbitMQConfig.EMAIL_QUEUE)
+    public void onWorkOrderEvent(WorkOrderEvent event, Channel channel,
+                                 @Header(name = AmqpHeaders.DELIVERY_TAG) long deliveryTag) throws IOException {
+        boolean includePush = event == null || !"WORK_ORDER_CLOSED".equals(event.eventType());
+        consume(RabbitMQConfig.EMAIL_QUEUE, event, channel, deliveryTag, includePush);
     }
 
     private void consume(String queue, WorkOrderEvent event, Channel channel,

@@ -11,7 +11,7 @@ import java.util.UUID;
 
 /**
  * Tarea asíncrona: generación de tickets/documentos a partir del evento
- * de creación de una orden de trabajo. Se ejecuta de forma desacoplada
+ * de asignación de una orden de trabajo. Se ejecuta de forma desacoplada
  * mediante RabbitMQ, sin afectar la lógica del microservicio productor.
  */
 @Service

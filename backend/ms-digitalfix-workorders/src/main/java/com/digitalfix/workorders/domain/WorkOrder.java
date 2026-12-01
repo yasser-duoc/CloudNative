@@ -24,8 +24,17 @@ public class WorkOrder {
     @Column(name = "CUSTOMER_NAME", nullable = false, length = 120)
     private String customerName;
 
+    @Column(name = "CUSTOMER_EMAIL", length = 254)
+    private String customerEmail;
+
     @Column(name = "SERVICE_ID", nullable = false)
     private Long serviceId;
+
+    @Column(name = "SPARE_PART_ID")
+    private Long sparePartId;
+
+    @Column(name = "SPARE_PART_QUANTITY")
+    private Integer sparePartQuantity;
 
     @Column(name = "DESCRIPTION", length = 2000)
     private String description;
@@ -62,12 +71,36 @@ public class WorkOrder {
         this.customerName = customerName;
     }
 
+    public String getCustomerEmail() {
+        return customerEmail;
+    }
+
+    public void setCustomerEmail(String customerEmail) {
+        this.customerEmail = customerEmail;
+    }
+
     public Long getServiceId() {
         return serviceId;
     }
 
     public void setServiceId(Long serviceId) {
         this.serviceId = serviceId;
+    }
+
+    public Long getSparePartId() {
+        return sparePartId;
+    }
+
+    public void setSparePartId(Long sparePartId) {
+        this.sparePartId = sparePartId;
+    }
+
+    public Integer getSparePartQuantity() {
+        return sparePartQuantity;
+    }
+
+    public void setSparePartQuantity(Integer sparePartQuantity) {
+        this.sparePartQuantity = sparePartQuantity;
     }
 
     public String getDescription() {

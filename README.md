@@ -1,242 +1,230 @@
 # DigitalFix
 
-Plataforma cloud-native para gestionar órdenes de trabajo de mantención eléctrica.
-La solución usa React, Azure AD/MSAL, microservicios Java con Spring Boot, PostgreSQL,
-AWS API Gateway y Docker Compose sobre AWS EC2.
+Plataforma cloud-native para gestionar órdenes de trabajo de mantención
+eléctrica. El frontend se mantiene en **React**, según la indicación del curso,
+con Azure AD/MSAL, microservicios Java con Spring Boot, PostgreSQL, RabbitMQ y
+Kafka.
 
 ## Arquitectura actual
 
 ```text
 React + MSAL
-      │ JWT
-      ▼
-AWS API Gateway
-      │
+      │ JWT /api/*
       ▼
 Spring Boot BFF
-      │
-      ├── ms-digitalfix-workorders ──┐  eventos (RabbitMQ)
-      ├── ms-digitalfix-catalog     │
-      ├── ms-digitalfix-audit       ▼
-      └── ms-digitalfix-report   TopicExchange: digitalfix.workorder.exchange
-                                   ├── workorder.created.queue ──► notificaciones
-                                   ├── workorder.status.queue  ──► notificaciones
-                                   ├── workorder.completed.queue ► notificaciones
-                                   └── workorder.ticket.queue   ──► generación de tickets
-                                          (cada cola con su DLQ en digitalfix.workorder.dlx)
-                │
-                ▼
-            PostgreSQL
+      ├── ms-digitalfix-workorders ── PostgreSQL (workorders_db)
+      │          ├── RabbitMQ: comandos email, despacho e informe
+      │          └── Kafka: workorders.events
+      ├── ms-digitalfix-catalog ───── PostgreSQL (catalog_db)
+      │          └── descuento atómico de stock al asignar
+      ├── ms-digitalfix-notify ◄───── RabbitMQ: email/push y tickets
+      ├── ms-digitalfix-audit ◄────── Kafka: workorders.events
+      │          └── PostgreSQL (audit_db) + audit.timeline
+      └── ms-digitalfix-report ◄───── Kafka: workorders.events
+                 ├── PostgreSQL (report_db)
+                 └── RabbitMQ: q.cmd.report ── PDF persistente
 ```
 
-La mensajería asíncrona con RabbitMQ desacopla las tareas de notificaciones y
-generación de tickets de la lógica de órdenes: el productor publica eventos y los
-consumidores procesan de forma independiente. Si un procesamiento falla tras los
-reintentos, el mensaje se enruta a su DLQ sin afectar la operación principal.
-Kafka queda preparado como módulo independiente para una incorporación posterior.
+React envía las solicitudes al BFF, que valida el JWT y las reenvía al servicio
+correspondiente. Los servicios de dominio mantienen bases PostgreSQL separadas.
+RabbitMQ transporta comandos asíncronos; Kafka conserva el flujo de eventos de
+órdenes para auditoría y reportería.
 
 ## Servicios
 
-| Servicio | Puerto | Base de datos | Responsabilidad |
-|---|---:|---|---|
-| `digitalfix-react` | 3000 | — | SPA React servida por nginx |
-| `ms-digitalfix-bff` | 8080 | — | BFF, seguridad JWT y proxy |
-| `ms-digitalfix-workorders` | 8081 | PostgreSQL | CRUD de órdenes |
-| `ms-digitalfix-catalog` | 8082 | PostgreSQL | Servicios, repuestos y stock |
-| `ms-digitalfix-notify` | 8083 | — | Consumidor RabbitMQ: notificaciones y generación de tickets |
-| `ms-digitalfix-rabbitadmin` | 8086 | — | Administrador RabbitMQ: colas, exchanges y bindings vía REST |
-| `ms-digitalfix-kafkaadmin` | 8087 | — | Administrador Kafka: topics, configs y consumer groups vía REST |
-| `ms-digitalfix-audit` | 8084 | PostgreSQL | Consumidor Kafka: auditoría (event sourcing) |
-| `ms-digitalfix-report` | 8085 | PostgreSQL | Consumidor Kafka: reportes y KPIs |
+| Servicio | Puerto interno | Responsabilidad |
+|---|---:|---|
+| `digitalfix-react` | 80 | SPA React servida por nginx |
+| `ms-digitalfix-bff` | 8080 | Entrada API, validación JWT y proxy |
+| `ms-digitalfix-workorders` | 8081 | Órdenes, estados e integración con eventos |
+| `ms-digitalfix-catalog` | 8082 | Catálogo de servicios, repuestos e inventario |
+| `ms-digitalfix-notify` | 8083 | Consumidor de notificaciones y tickets |
+| `ms-digitalfix-audit` | 8084 | Persistencia de auditoría desde Kafka |
+| `ms-digitalfix-report` | 8085 | KPIs y generación/descarga de PDF |
+| `ms-digitalfix-rabbitadmin` | 8086 | API de administración RabbitMQ |
+| `ms-digitalfix-kafkaadmin` | 8087 | API de administración Kafka |
+
+En Compose solo se publican el frontend y el BFF para el uso normal de la
+aplicación. Las API de administración se mantienen en la red Docker.
 
 ## Tecnologías
 
-- Frontend: React 18, MSAL React, MSAL Browser y axios.
-- Backend: Java 21, Spring Boot 3.3, Spring Security y Spring Data JPA.
-- Seguridad: OAuth 2.0 / OpenID Connect, Azure AD y JWT.
-- API Gateway: AWS API Gateway con JWT Authorizer.
-- Base de datos: PostgreSQL 16 mediante el driver oficial JDBC.
-- Mensajería: RabbitMQ 3.13 (clúster de 2 nodos) con Spring AMQP.
-- Despliegue: AWS EC2, Docker y Docker Compose.
+- **Frontend:** React 18, MSAL React, MSAL Browser y Axios.
+- **Backend:** Java 21, Spring Boot 3.3, Spring Security y Spring Data JPA.
+- **Seguridad:** OAuth 2.0 / OpenID Connect con Azure AD y JWT.
+- **Persistencia:** PostgreSQL 16 con una base independiente para cada servicio
+  de órdenes, catálogo, auditoría e informes.
+- **Comandos asíncronos:** RabbitMQ 3.13 en un clúster de dos nodos con Spring
+  AMQP.
+- **Eventos:** Apache Kafka con tres brokers y tres nodos ZooKeeper.
+- **Desarrollo/despliegue actual:** Docker Compose local o en una instancia
+  AWS EC2 de demostración.
+
+## Órdenes de trabajo e inventario
+
+Las transiciones válidas son
+`CREADA → ASIGNADA → EN_DESPLAZAMIENTO → EN_EJECUCIÓN → CERRADA`. Se puede
+cancelar una orden desde un estado no terminal; las órdenes canceladas se ocultan
+del listado principal, pero se conservan en PostgreSQL y en los reportes.
+
+Una orden puede incluir repuesto y cantidad. Al asignarla, WorkOrders envía el
+token del usuario al Catálogo, que descuenta el stock con una actualización
+condicional atómica. Si el stock no alcanza, la asignación responde con conflicto
+y la orden conserva su estado anterior. El correo del cliente es obligatorio
+para poder procesar las notificaciones.
 
 ## Mensajería asíncrona (RabbitMQ)
 
-Productor: `ms-digitalfix-workorders` publica un `WorkOrderEvent` al topic exchange
-`digitalfix.workorder.exchange` al crear una orden y al cambiar su estado (si la
-orden pasa a `CERRADA` se publica `WORK_ORDER_CLOSED`). Consumidor:
-`ms-digitalfix-notify` procesa las tareas asíncronas.
+WorkOrders publica los comandos en exchanges durables. El consumidor de
+notificaciones y tickets está en `ms-digitalfix-notify`; la generación PDF la
+consume `ms-digitalfix-report`.
 
-| Exchange (topic) | Routing key | Cola principal | Tarea asíncrona | DLQ |
+| Exchange | Routing key | Cola | Tarea | DLQ |
 |---|---|---|---|---|
-| `digitalfix.workorder.exchange` | `workorder.created` | `workorder.created.queue` | Notificación email + push | `workorder.created.queue.dlq` |
-| `digitalfix.workorder.exchange` | `workorder.status.#` | `workorder.status.queue` | Notificación email + push | `workorder.status.queue.dlq` |
-| `digitalfix.workorder.exchange` | `workorder.completed` | `workorder.completed.queue` | Notificación email | `workorder.completed.queue.dlq` |
-| `digitalfix.workorder.exchange` | `workorder.created` | `workorder.ticket.queue` | Generación de ticket | `workorder.ticket.queue.dlq` |
+| `cmd.direct` | `email.send` | `q.cmd.email` | Email y push | `q.cmd.email.dlq` |
+| `cmd.topic` | `email.*` | `q.cmd.email` | Email y push | `q.cmd.email.dlq` |
+| `cmd.topic` | `dispatch.ticket` | `q.cmd.dispatch` | Generación de ticket al asignar | `q.cmd.dispatch.dlq` |
+| `cmd.topic` | `report.gen` | `q.cmd.report` | Generación PDF al cerrar | `q.cmd.report.dlq` |
 
-- Las 4 colas declaran `x-dead-letter-exchange = digitalfix.workorder.dlx` con su
-  propio `x-dead-letter-routing-key`, y las DLQs se enlazan al DLX.
-- La cola de tickets se enlaza a `workorder.created` (topic exchange): un mismo
-  evento de creación alimenta notificaciones **y** generación de tickets sin tocar
-  el productor.
-- El consumidor usa `default-requeue-rejected=false` + reintentos (`max-attempts: 3`):
-  si la tarea falla definitivamente, el mensaje queda en la DLQ.
-- La publicación es *best-effort* (try/catch en `WorkOrderEventPublisher`): un fallo
-  del broker nunca revierte ni afecta la lógica de órdenes.
-- Topología completa en `ms-digitalfix-notify/src/main/java/com/digitalfix/notify/config/RabbitMQConfig.java`.
+Las colas principales usan `cmd.dead.dlx` como dead-letter exchange; cada cola
+tiene su propia routing key y DLQ. La topología se declara en la configuración
+de RabbitMQ de Notify y Report. El clúster local usa dos nodos y la formación
+estática está en `infrastructure/rabbitmq/rabbitmq.conf`.
 
-### Demo de la mensajería
+La publicación desde WorkOrders es *best-effort*: los errores del broker se
+registran y no revierten la operación principal. Los consumidores de Notify
+confirman manualmente cada mensaje:
 
-1. Levantar RabbitMQ y observar la topología en la UI (`digitalfix` / `digitalfix`):
+- Éxito: ACK explícito.
+- Error transitorio: reintentos configurados; si persiste, NACK sin requeue y
+  envío a la DLQ.
+- Mensaje inválido: NACK directo a la DLQ, sin reintentos.
 
-```powershell
-docker network create digitalfix-net
-docker compose -f infrastructure\compose.rabbitmq.yml --env-file infrastructure\.env up -d
-```
+### Demo de RabbitMQ
 
-2. Con el stack arriba, crear una orden desde el frontend (o `POST /api/workorders` vía BFF).
-3. Ver los mensajes procesados en los logs de `ms-digitalfix-notify`
-   (`docker logs -f <contenedor-notify>`): `[EMAIL]`, `[PUSH]` y `[TICKET]`.
-4. En la UI de RabbitMQ (http://localhost:15672) verificar las 4 colas y sus DLQs
-   (mensajes muertos visibles si se fuerza un error).
+Con el stack levantado, crea una orden desde React y revisa el procesamiento en
+los logs de Notify y Report. La consola de administración está en
+[http://localhost:15672](http://localhost:15672) (nodo 1) y
+[http://localhost:15673](http://localhost:15673) (nodo 2). El usuario y la
+contraseña están en `infrastructure/.env`; no se deben publicar credenciales
+reales.
 
-### Política de confirmación de mensajes (ACK/NACK)
+### Administración de RabbitMQ (`ms-digitalfix-rabbitadmin`)
 
-Los consumidores operan en `acknowledge-mode: manual` con una política explícita y
-documentada en cada listener:
-
-- Éxito → `channel.basicAck(tag, false)`.
-- Error transitorio (`RecoverableMessagingException`, p. ej. email del cliente aún
-  no disponible) → se relanza: el contenedor reintenta 3 veces con backoff y, si
-  persiste, hace NACK sin requeue → el mensaje va a la DLQ.
-- Mensaje inválido (`InvalidMessageException`, p. ej. evento sin `eventId`) →
-  `channel.basicNack(tag, false, false)` directo a la DLQ, sin reintentos.
-- Todos los caminos quedan registrados en logs (`INFO`/`WARN`/`ERROR`).
-
-### Administración de RabbitMQ (ms-digitalfix-rabbitadmin)
-
-Microservicio con la lógica encapsulada en `RabbitAdminService` (los controladores no
-conocen detalles del broker) y endpoints REST con validación de parámetros
-(nombres obligatorios y con formato válido, tipos de exchange y bindings restringidos,
-nombres reservados `amq.*`/`default` rechazados). Protegido con JWT y rol `Admin`:
+API REST protegida con JWT y rol `Admin`. Está disponible dentro de la red
+Docker como `http://ms-digitalfix-rabbitadmin:8086`.
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| POST | `/api/rabbit/queues` | Crea una cola (opcional `deadLetterExchange`/`deadLetterRoutingKey`); 409 si ya existe |
-| GET | `/api/rabbit/queues/{name}` | Información de la cola (mensajes/consumidores); 404 si no existe |
-| DELETE | `/api/rabbit/queues/{name}` | Elimina la cola; 404 si no existe |
-| POST | `/api/rabbit/exchanges` | Crea un exchange (`direct`, `topic`, `fanout`, `headers`) |
-| DELETE | `/api/rabbit/exchanges/{name}` | Elimina el exchange |
-| POST | `/api/rabbit/bindings` | Crea un binding (exchange → cola o exchange, con routing key) |
-| DELETE | `/api/rabbit/bindings?exchange=&destination=&destinationType=&routingKey=` | Elimina el binding |
+| POST | `/api/rabbit/queues` | Crea una cola con parámetros validados |
+| GET | `/api/rabbit/queues/{name}` | Consulta mensajes y consumidores |
+| DELETE | `/api/rabbit/queues/{name}` | Elimina una cola |
+| POST | `/api/rabbit/exchanges` | Crea un exchange |
+| DELETE | `/api/rabbit/exchanges/{name}` | Elimina un exchange |
+| POST | `/api/rabbit/bindings` | Crea un binding |
+| DELETE | `/api/rabbit/bindings?exchange=&destination=&destinationType=&routingKey=` | Elimina un binding |
 
-Errores claros con códigos HTTP: `400` (validación), `404` (recurso inexistente),
-`409` (conflicto).
+La API valida nombres y tipos de recursos, y rechaza nombres reservados. Los
+errores de validación, recursos inexistentes y conflictos devuelven códigos HTTP
+explícitos.
 
 ## Mensajería asíncrona (Kafka)
 
-Kafka es un **log**, no una cola: los mensajes persisten hasta su retención, los
-lee quien los lea, y cada *consumer group* lleva su propio *offset*. Por eso se usa
-para **auditoría (event sourcing)** y **analítica (KPIs)**, donde importa poder
-**reprocesar el historial** (replay) y que varios sistemas lean el mismo flujo sin
-afectarse. (Detalle conceptual en la guía del curso: Kafka 4.x con KRaft.)
+Kafka es un log distribuido, no una cola: conserva eventos durante el período de
+retención, y cada grupo consumidor mantiene sus propios offsets. Audit y Report
+consumen el mismo flujo de WorkOrders de forma independiente.
 
-| Topic | Particiones | Productor | Consumidor (group-id) |
-|---|---|---|---|
-| `workorder.audit` | 3 | `ms-digitalfix-workorders` | `ms-digitalfix-audit` |
-| `workorder.kpi` | 3 | `ms-digitalfix-workorders` | `ms-digitalfix-report` |
+| Topic | Particiones | Réplicas | Productor | Consumidores |
+|---|---:|---:|---|---|
+| `workorders.events` | 3 | 3 | WorkOrders | `ms-digitalfix-audit`, `ms-digitalfix-report` |
+| `audit.timeline` | 3 | 3 | Audit | Timeline compacto para consulta/replay |
+| `workorders.events.ms-digitalfix-audit.DLT` | 3 | 3 | Error handler de Audit | Mensajes fallidos de Audit |
+| `workorders.events.ms-digitalfix-report.DLT` | 3 | 3 | Error handler de Report | Mensajes fallidos de Report |
 
-- **Productor** (`WorkOrderEventPublisher`): publica cada `WorkOrderEvent` a Kafka
-  (además de RabbitMQ). La *key* es el `eventId`, de modo que los eventos de una
-  misma orden conservan orden dentro de una partición.
-- **Consumidores**: `@KafkaListener` en `ms-digitalfix-audit` (topic `workorder.audit`)
-  y `ms-digitalfix-report` (topic `workorder.kpi`).
-- **DLQ**: Kafka no tiene DLQ nativa; Spring la simula. Con `DefaultErrorHandler` +
-  `DeadLetterPublishingRecoverer`, los mensajes fallidos (tras 3 reintentos) se
-  publican a `workorder.audit.DLT` / `workorder.kpi.DLT`.
-- **Broker**: Kafka 4.x con **KRaft** (sin ZooKeeper), imagen `apache/kafka:4.0.0`
-  (`infrastructure/compose.kafka.yml`). Kafka UI (Kafbat) en http://localhost:8090.
+Los eventos usan `eventId` como clave. Audit persiste los eventos y publica el
+timeline para consulta y replay. Los consumidores reintentan mensajes fallidos
+tres veces antes de enviarlos a su DLT independiente.
+
+El Compose local ejecuta Confluent Platform `7.8.0` (Kafka 3.x), con tres nodos
+ZooKeeper y tres brokers persistentes. Se usa esta versión porque la
+configuración requerida es ZooKeeper: **Kafka 4.x ya no es compatible con
+ZooKeeper y requiere KRaft**. La UI Kafka está en
+[http://localhost:8090](http://localhost:8090); los listeners externos locales
+de los brokers están en los puertos 9092, 9093 y 9094.
 
 ### Demo de Kafka
 
-1. Levantar el broker: `docker compose -f infrastructure\compose.kafka.yml up -d`
-   y la UI: `docker compose -f infrastructure\compose.kafka-ui.yml up -d`.
-2. Crear una orden → ver en logs de audit/report el consumo (`Evento de auditoría/KPI recibido`).
-3. Replay: con la CLI del contenedor, `kafka-console-consumer --from-beginning` muestra
-   el historial completo sin borrarlo (la diferencia clave frente a RabbitMQ).
-4. En Kafka UI (http://localhost:8090) ver los topics, particiones y el *lag* de cada grupo.
+1. Levanta el stack según la sección «Ejecución local».
+2. Crea o actualiza una orden para producir eventos.
+3. Revisa el consumo en los logs de Audit y Report.
+4. En Kafka UI inspecciona los topics, particiones, offsets y consumer groups.
 
-### Configuración avanzada de topics
+### Administración de Kafka (`ms-digitalfix-kafkaadmin`)
 
-| Topic | Particiones | Réplicas | `retention.ms` | `cleanup.policy` | Justificación |
-|---|---|---|---|---|---|
-| `workorder.audit` | 3 | 1 | 7 días (604800000) | `delete` | Auditoría/event sourcing: el historial debe poder reprocesarse (replay) |
-| `workorder.kpi` | 3 | 1 | 1 día (86400000) | `delete` | Analítica: solo interesa el flujo reciente |
-
-Declaradas programáticamente en `KafkaConfig` (workorders) con `TopicBuilder.config(...)`.
-
-### Consumer groups estratégicos
-
-| Group | Topic | Propósito | Resiliencia |
-|---|---|---|---|
-| `ms-digitalfix-audit` | `workorder.audit` | Timeline de auditoría (event sourcing) | Reintentos (3, backoff) → `workorder.audit.DLT` |
-| `ms-digitalfix-report` | `workorder.kpi` | KPIs y analítica | Reintentos (3, backoff) → `workorder.kpi.DLT` |
-
-Grupos independientes = ambos leen el mismo flujo sin afectarse (offset propio). Las
-3 particiones permiten escalar hasta 3 consumidores por grupo (una partición por consumidor).
-
-### Manejo de errores (mensajes defectuosos)
-
-Los listeners **validan el payload** (`eventId`, `workOrderId`) antes de procesar y
-registran **logging contextual** (partición y offset). Un evento defectuoso lanza
-`InvalidEventException`; el `DefaultErrorHandler` lo reintenta 3 veces y, si persiste,
-lo publica al topic `.DLT` — **sin interrumpir el consumo** del grupo.
-
-### Administración de Kafka (ms-digitalfix-kafkaadmin)
-
-Microservicio (puerto 8087) con la lógica encapsulada en `KafkaAdminService` sobre
-`AdminClient`. Protegido con JWT y rol `Admin`; validación de parámetros (nombres con
-formato válido, particiones/réplicas ≥ 1, `cleanup.policy` ∈ {delete, compact},
-nombres reservados rechazados) y errores HTTP claros (400/404/409/503):
+API REST protegida con JWT y rol `Admin`, disponible dentro de Docker como
+`http://ms-digitalfix-kafkaadmin:8087`.
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| GET | `/api/kafka/topics` | Lista los topics |
-| POST | `/api/kafka/topics` | Crea un topic (particiones, réplicas, `retention.ms`, `cleanup.policy`); 409 si existe |
-| GET | `/api/kafka/topics/{name}` | Inspecciona un topic (particiones, réplicas, configs); 404 si no existe |
-| PATCH | `/api/kafka/topics/{name}` | Actualiza configs y/o aumenta particiones |
-| DELETE | `/api/kafka/topics/{name}` | Elimina el topic; 404 si no existe |
-| GET | `/api/kafka/consumer-groups` | Lista los consumer groups |
-| GET | `/api/kafka/consumer-groups/{groupId}` | Inspecciona un grupo (estado y miembros) |
-| DELETE | `/api/kafka/consumer-groups/{groupId}` | Elimina el grupo; 404 si no existe |
+| GET | `/api/kafka/topics` | Lista topics |
+| POST | `/api/kafka/topics` | Crea un topic |
+| GET | `/api/kafka/topics/{name}` | Describe particiones, réplicas y configuración |
+| PATCH | `/api/kafka/topics/{name}` | Actualiza configuración o aumenta particiones |
+| DELETE | `/api/kafka/topics/{name}` | Elimina un topic |
+| GET | `/api/kafka/consumer-groups` | Lista grupos consumidores |
+| GET | `/api/kafka/consumer-groups/{groupId}` | Consulta estado y miembros de un grupo |
+| DELETE | `/api/kafka/consumer-groups/{groupId}` | Elimina un grupo consumidor |
 
-### Nota de diseño: KRaft (sin ZooKeeper)
+El servicio valida nombres, particiones, réplicas y políticas de limpieza antes
+de aplicar cambios con Kafka `AdminClient`.
 
-La imagen oficial `apache/kafka:4.0.0` usa **KRaft**: Kafka 4.x **eliminó ZooKeeper**
-(ya deprecado desde 3.5) y el consenso de metadatos lo gestionan los controllers Raft
-internamente. Los `docker-compose` con `zookeeper` + `kafka` son material obsoleto;
-en Kafka 4.x **no es posible** usar ZooKeeper.
+## Reportes PDF
+
+Al cerrar una orden, WorkOrders publica el comando `report.gen`. Report consume
+`q.cmd.report`, genera `work-order-{id}.pdf` y lo guarda en el volumen Docker
+`report-files`. El frontend permite descargarlo desde Reportería mediante
+`GET /api/report/workorders/{id}/pdf`. La descarga devuelve `404` mientras la
+generación asíncrona todavía no haya terminado.
 
 ## Ejecución local
 
-Requisitos: Docker, Docker Compose, Java 21, Node.js 20 y credenciales de Azure AD.
+Requisitos: Docker Compose, Java 21, Node.js 20 y una configuración válida de
+Azure AD.
+
+1. Copia `infrastructure/.env.example` a `infrastructure/.env`. Configura los
+   IDs de Azure y contraseñas locales propias.
+2. Copia `frontend/digitalfix-react/.env.example` a
+   `frontend/digitalfix-react/.env`. Configura el client ID de la SPA, tenant,
+   URI de redirección y scope de la API. React incorpora estos valores al
+   compilar; reconstruye el frontend tras cambiarlos.
+3. Levanta los componentes en este orden:
 
 ```powershell
-Copy-Item infrastructure\.env.example infrastructure\.env
 docker network create digitalfix-net
 docker compose -f infrastructure\compose.postgres.yml --env-file infrastructure\.env up -d
 docker compose -f infrastructure\compose.rabbitmq.yml --env-file infrastructure\.env up -d
 docker compose -f infrastructure\compose.kafka.yml --env-file infrastructure\.env up -d
+docker compose -f infrastructure\compose.kafka-ui.yml --env-file infrastructure\.env up -d
 docker compose -f infrastructure\compose.apps.yml --env-file infrastructure\.env up -d --build
 ```
 
-Para levantar solo un servicio backend:
+La aplicación queda en [http://localhost:3000](http://localhost:3000), el BFF en
+`http://localhost:8080` y su health check en
+`http://localhost:8080/actuator/health`.
+
+PostgreSQL crea `workorders_db`, `catalog_db`, `audit_db` y `report_db` al
+inicializar un volumen nuevo mediante `infrastructure/init-dbs.sh`. Si el volumen
+ya contiene datos, Compose no vuelve a inicializar las bases; no elimines
+volúmenes para conservarlos.
+
+Para ejecutar pruebas de un servicio backend:
 
 ```powershell
 Set-Location backend\ms-digitalfix-workorders
 .\mvnw.cmd -q -B verify
 ```
 
-El frontend se ejecuta con:
+Para ejecutar React fuera de Docker:
 
 ```powershell
 Set-Location frontend\digitalfix-react
@@ -244,32 +232,47 @@ npm ci
 npm start
 ```
 
+## GitHub Actions
+
+El workflow `.github/workflows/ci.yml` ejecuta CI al hacer push, al abrir o
+actualizar un pull request, y también permite ejecución manual desde GitHub
+Actions. Comprueba con `mvnw verify` los ocho módulos backend y construye React
+con la configuración de `.env.example`.
+
+Este workflow valida y compila el proyecto; **todavía no publica imágenes ni
+despliega automáticamente a EC2 o EKS**. El repositorio actualmente usa
+Docker Compose para EC2 y no contiene manifiestos Kubernetes.
+
 ## Variables de entorno
 
-Las variables mínimas están en [`infrastructure/.env.example`](infrastructure/.env.example):
+Las variables principales de los servicios están documentadas en
+`infrastructure/.env.example`:
 
-- `AZURE_TENANT_ID`
-- `AZURE_API_CLIENT_ID`
-- `POSTGRES_USER`
-- `POSTGRES_PASSWORD`
-- `RABBITMQ_USER`
-- `RABBITMQ_PASSWORD`
-- `RABBITMQ_ERLANG_COOKIE`
+- Azure backend: `AZURE_TENANT_ID` y `AZURE_API_CLIENT_ID`.
+- PostgreSQL: `POSTGRES_USER` y `POSTGRES_PASSWORD`.
+- RabbitMQ: `RABBITMQ_USER`, `RABBITMQ_PASSWORD` y `RABBITMQ_ERLANG_COOKIE`.
+- Kafka: `KAFKA_ADVERTISED_HOST` y `KAFKA_BOOTSTRAP_SERVERS`.
+- Hosts externos de mensajería: `RABBITMQ_HOST` y
+  `KAFKA_BOOTSTRAP_SERVERS`.
 
-La primera inicialización de PostgreSQL crea `workorders_db`, `catalog_db`,
-`audit_db` y `report_db` mediante `infrastructure/init-dbs.sh`. Si ya existe un
-volumen PostgreSQL creado con una configuración anterior, elimínalo solo en
-entornos locales para ejecutar nuevamente la inicialización:
+El frontend usa su propio archivo `frontend/digitalfix-react/.env`:
 
-```powershell
-docker compose -f infrastructure\compose.postgres.yml down -v
-```
+- `REACT_APP_AZURE_CLIENT_ID`
+- `REACT_APP_AZURE_TENANT_ID`
+- `REACT_APP_AZURE_REDIRECT_URI`
+- `REACT_APP_API_SCOPE`
+- `REACT_APP_API_BASE_URL`
 
-Las variables de RabbitMQ se listan más arriba. Kafka no se utiliza en esta etapa.
+No uses valores de ejemplo ni archivos `.env` con credenciales reales en
+commits. Los `.env` locales están ignorados por Git. En una instalación
+distribuida, configura los endpoints internos y limita los grupos de seguridad;
+no expongas PostgreSQL, ZooKeeper ni los puertos internos de microservicios a
+Internet.
 
 ## Estructura
 
 ```text
+.github/workflows/ci.yml
 frontend/digitalfix-react/
 backend/ms-digitalfix-bff/
 backend/ms-digitalfix-workorders/
@@ -277,30 +280,33 @@ backend/ms-digitalfix-catalog/
 backend/ms-digitalfix-notify/
 backend/ms-digitalfix-audit/
 backend/ms-digitalfix-report/
+backend/ms-digitalfix-rabbitadmin/
+backend/ms-digitalfix-kafkaadmin/
 infrastructure/
 ```
 
 ## Despliegue AWS
 
+El script `infrastructure/aws/deploy-aws.ps1` prepara una **EC2 de demostración
+de una sola instancia** con Docker Compose. Usa `t3.xlarge` por defecto y la
+región `us-east-1`; requiere AWS CLI con una sesión válida y un CIDR
+administrativo. Los IDs de Azure se pasan al script. La instancia genera
+contraseñas en tiempo de ejecución y las guarda en
+`/etc/digitalfix-secrets.env` con permisos restrictivos.
+
 ```powershell
 .\infrastructure\aws\deploy-aws.ps1 `
   -TenantId "<TENANT_ID>" `
-  -ApiClientId "<API_CLIENT_ID>"
+  -ApiClientId "<API_CLIENT_ID>" `
+  -AdminCidr "<TU_IP_PUBLICA>/32"
 ```
 
-El script usa `t3.medium` por defecto y despliega PostgreSQL, el clúster de
-RabbitMQ (2 nodos) y las aplicaciones del proyecto. Los servicios tienen límites
-de memoria Docker y las JVM usan heaps acotados para evitar que una instancia
-pequeña se quede sin RAM. La suma de los límites de los contenedores de las
-aplicaciones es aproximadamente 2.1 GB, más 512 MB para los dos nodos RabbitMQ;
-se configura además un swap de 2 GB como respaldo para la compilación inicial.
-La UI de RabbitMQ queda expuesta en el puerto 15672.
+La instancia compila las imágenes y levanta PostgreSQL, RabbitMQ, ZooKeeper,
+Kafka, los microservicios y React. El script restringe SSH y las consolas
+administrativas al CIDR indicado, pero publica el frontend y el BFF para la
+demostración. Revisa las reglas de seguridad y los costos de EC2/EBS antes de
+usarlo; termina la instancia y sus recursos cuando ya no la necesites.
 
-La construcción de imágenes se ejecuta de forma secuencial en EC2 para evitar que
-varios procesos Maven consuman la memoria simultáneamente. Para revisar el uso
-después del despliegue:
-
-```bash
-free -h
-docker stats --no-stream
-```
+El despliegue automatizado de varias EC2 y el despliegue a EKS no están
+implementados. El workflow de GitHub Actions actual solo ejecuta las pruebas y
+el build descritos en la sección anterior.

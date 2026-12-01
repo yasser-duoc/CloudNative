@@ -1,5 +1,3 @@
-# Kafka-UI (Kafbat) para administrar brokers y topicos del cluster Kafka
-# definido en compose.kafka.yml (red digitalfix-net compartida).
 services:
   kafka-ui:
     image: ghcr.io/kafbat/kafka-ui:latest
@@ -7,8 +5,8 @@ services:
     ports:
       - "8090:8080"
     environment:
-      KAFKA_CLUSTERS_0_NAME: local
-      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+      KAFKA_CLUSTERS_0_NAME: digitalfix
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka-1:29092,kafka-2:29092,kafka-3:29092
       DYNAMIC_CONFIG_ENABLED: "true"
     mem_limit: 256m
     mem_reservation: 128m

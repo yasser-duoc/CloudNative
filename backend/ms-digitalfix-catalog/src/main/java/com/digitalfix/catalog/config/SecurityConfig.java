@@ -36,6 +36,8 @@ public class SecurityConfig {
                         .hasAnyRole("Admin", "Supervisor")
                         .requestMatchers(HttpMethod.PUT, "/api/catalog/**")
                         .hasAnyRole("Admin", "Supervisor")
+                        .requestMatchers(HttpMethod.PATCH, "/api/catalog/spareparts/**")
+                        .hasAnyRole("Admin", "Supervisor")
                         .requestMatchers(HttpMethod.DELETE, "/api/catalog/**")
                         .hasRole("Admin")
                         .anyRequest().authenticated())

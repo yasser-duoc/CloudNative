@@ -54,15 +54,23 @@ public class CatalogService {
     }
 
     public SparePart createSparePart(SparePart sparePart) {
+        validateStock(sparePart.getStock());
         return sparePartRepository.save(sparePart);
     }
 
     public SparePart updateSparePart(Long id, SparePart input) {
+        validateStock(input.getStock());
         SparePart current = sparePartRepository.findById(id).orElseThrow(() ->
                 new ResponseStatusException(HttpStatus.NOT_FOUND, "Spare part not found: " + id));
         current.setName(input.getName()); current.setSku(input.getSku()); current.setStock(input.getStock());
         current.setUnitPrice(input.getUnitPrice()); current.setActive(input.isActive());
         return sparePartRepository.save(current);
+    }
+
+    private void validateStock(Integer stock) {
+        if (stock == null || stock < 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Stock must be zero or greater");
+        }
     }
 
     public void deactivateSparePart(Long id) {
@@ -72,10 +80,29 @@ public class CatalogService {
     }
 
     public SparePart updateSparePartStock(Long id, Integer stock) {
+        if (stock == null || stock < 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Stock cannot be negative");
+        }
         SparePart sparePart = sparePartRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Spare part not found: " + id));
         sparePart.setStock(stock);
         return sparePartRepository.save(sparePart);
+    }
+
+    public void consumeSparePartStock(Long id, Integer quantity) {
+        if (quantity == null || quantity <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Quantity must be greater than zero");
+        }
+        if (sparePartRepository.consumeStock(id, quantity) == 1) {
+            return;
+        }
+        SparePart part = sparePartRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Spare part not found: " + id));
+        if (!part.isActive()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Spare part is inactive: " + id);
+        }
+        throw new ResponseStatusException(HttpStatus.CONFLICT, "Insufficient stock for spare part: " + id);
     }
 }

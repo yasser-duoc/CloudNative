@@ -1,7 +1,5 @@
 package com.digitalfix.workorders.service;
 
-import com.digitalfix.workorders.audit.AuditEventClient;
-import com.digitalfix.workorders.audit.AuditEventFactory;
 import com.digitalfix.workorders.domain.WorkOrder;
 import com.digitalfix.workorders.domain.WorkOrderStatus;
 import com.digitalfix.workorders.domain.dto.WorkOrderRequest;
@@ -15,39 +13,40 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
-import java.time.Instant;
 import java.util.UUID;
+import java.time.Instant;
 
 @Service
 @Transactional
 public class WorkOrderService {
 
     private final WorkOrderRepository repository;
-    private final AuditEventClient auditEventClient;
     private final WorkOrderEventPublisher eventPublisher;
+    private final CatalogStockClient catalogStockClient;
 
-    public WorkOrderService(WorkOrderRepository repository, AuditEventClient auditEventClient,
-                            WorkOrderEventPublisher eventPublisher) {
+    public WorkOrderService(WorkOrderRepository repository, WorkOrderEventPublisher eventPublisher,
+                            CatalogStockClient catalogStockClient) {
         this.repository = repository;
-        this.auditEventClient = auditEventClient;
         this.eventPublisher = eventPublisher;
+        this.catalogStockClient = catalogStockClient;
     }
 
     public WorkOrderResponse create(WorkOrderRequest request, String createdBy) {
-        return create(request, createdBy, null);
-    }
-
-    public WorkOrderResponse create(WorkOrderRequest request, String createdBy, String bearerToken) {
         WorkOrder order = new WorkOrder();
         order.setCustomerName(request.getCustomerName());
+        order.setCustomerEmail(request.getCustomerEmail());
         order.setServiceId(request.getServiceId());
+        if ((request.getSparePartId() == null) != (request.getSparePartQuantity() == null)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "sparePartId and sparePartQuantity must be provided together");
+        }
+        order.setSparePartId(request.getSparePartId());
+        order.setSparePartQuantity(request.getSparePartQuantity());
         order.setDescription(request.getDescription());
         order.setStatus(WorkOrderStatus.CREADA);
         order.setCreatedBy(createdBy);
-        order.setAssignedTo(request.getAssignedTo());
 
         WorkOrder saved = repository.save(order);
-        recordAudit("WORK_ORDER_CREATED", saved, createdBy, bearerToken);
         publishEvent(WorkOrderEvent.TYPE_CREATED, saved, createdBy);
 
         return toResponse(saved);
@@ -73,15 +72,13 @@ public class WorkOrderService {
         return toResponse(findEntity(id));
     }
 
-    public WorkOrderResponse updateStatus(Long id, WorkOrderStatus status, String actor) {
-        return updateStatus(id, status, actor, null);
-    }
-
-    public WorkOrderResponse updateStatus(Long id, WorkOrderStatus status, String actor, String bearerToken) {
-        WorkOrder order = findEntity(id);
+    public WorkOrderResponse updateStatus(Long id, WorkOrderStatus status, String actor, String accessToken) {
+        WorkOrder order = repository.findByIdForUpdate(id)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Work order not found: " + id));
         WorkOrderStatus currentStatus = normalizeStatus(order.getStatus());
         WorkOrderStatus nextStatus = normalizeStatus(status);
-        if (nextStatus == null || !isTransitionAllowed(currentStatus, nextStatus)) {
+        if (nextStatus == null || currentStatus == nextStatus || !isTransitionAllowed(currentStatus, nextStatus)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Invalid work order status transition");
         }
@@ -94,12 +91,18 @@ public class WorkOrderService {
             order.setAssignedTo(actor);
         }
         if (nextStatus == WorkOrderStatus.ASIGNADA && (order.getAssignedTo() == null || order.getAssignedTo().isBlank())) {
+            if (actor == null || actor.isBlank()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "A work order must be assigned to a technician");
+            }
             order.setAssignedTo(actor);
+        }
+        if (nextStatus == WorkOrderStatus.ASIGNADA && order.getSparePartId() != null) {
+            catalogStockClient.consume(order.getSparePartId(), order.getSparePartQuantity(), accessToken);
         }
         order.setStatus(nextStatus);
         order.setUpdatedAt(Instant.now());
         WorkOrder saved = repository.save(order);
-        recordAudit("WORK_ORDER_STATUS_CHANGED", saved, actor, bearerToken);
         publishEvent(nextStatus == WorkOrderStatus.CERRADA
                 ? WorkOrderEvent.TYPE_COMPLETED
                 : WorkOrderEvent.TYPE_STATUS_CHANGED, saved, actor);
@@ -114,19 +117,9 @@ public class WorkOrderService {
                 order.getId(),
                 order.getStatus() == null ? null : order.getStatus().name(),
                 order.getCustomerName(),
-                null,
+                order.getCustomerEmail(),
                 actor,
                 Instant.now()));
-    }
-
-    private void recordAudit(String type, WorkOrder order, String actor, String bearerToken) {
-        try {
-            auditEventClient.record(AuditEventFactory.create(type, order, actor), bearerToken);
-        } catch (RuntimeException ex) {
-            // Audit is best effort: never roll back a successfully persisted order.
-            org.slf4j.LoggerFactory.getLogger(WorkOrderService.class)
-                    .error("Could not record audit event for work order {}", order.getId(), ex);
-        }
     }
 
     private boolean isTransitionAllowed(WorkOrderStatus current, WorkOrderStatus next) {
@@ -134,7 +127,7 @@ public class WorkOrderService {
         return switch (current) {
             case CREADA -> next == WorkOrderStatus.ASIGNADA || next == WorkOrderStatus.CANCELADA;
             case ASIGNADA -> next == WorkOrderStatus.EN_DESPLAZAMIENTO
-                    || next == WorkOrderStatus.EN_EJECUCIÓN || next == WorkOrderStatus.CANCELADA;
+                    || next == WorkOrderStatus.CANCELADA;
             case EN_DESPLAZAMIENTO -> next == WorkOrderStatus.EN_EJECUCIÓN
                     || next == WorkOrderStatus.CANCELADA;
             case EN_EJECUCIÓN -> next == WorkOrderStatus.CERRADA || next == WorkOrderStatus.CANCELADA;
@@ -156,7 +149,10 @@ public class WorkOrderService {
         WorkOrderResponse response = new WorkOrderResponse();
         response.setId(order.getId());
         response.setCustomerName(order.getCustomerName());
+        response.setCustomerEmail(order.getCustomerEmail());
         response.setServiceId(order.getServiceId());
+        response.setSparePartId(order.getSparePartId());
+        response.setSparePartQuantity(order.getSparePartQuantity());
         response.setDescription(order.getDescription());
         response.setStatus(normalizeStatus(order.getStatus()));
         response.setAssignedTo(order.getAssignedTo());

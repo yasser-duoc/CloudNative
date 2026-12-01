@@ -2,9 +2,8 @@ name: CI
 
 on:
   push:
-    branches: [ main ]
   pull_request:
-    branches: [ main ]
+  workflow_dispatch:
 
 jobs:
   backend:
@@ -13,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        module: [ms-digitalfix-bff, ms-digitalfix-workorders, ms-digitalfix-catalog, ms-digitalfix-notify, ms-digitalfix-audit, ms-digitalfix-report]
+        module: [ms-digitalfix-bff, ms-digitalfix-workorders, ms-digitalfix-catalog, ms-digitalfix-notify, ms-digitalfix-audit, ms-digitalfix-report, ms-digitalfix-kafkaadmin, ms-digitalfix-rabbitadmin]
     defaults:
       run:
         working-directory: backend/${{ matrix.module }}
@@ -42,5 +41,7 @@ jobs:
           cache-dependency-path: frontend/digitalfix-react/package-lock.json
       - name: Instalar dependencias
         run: npm ci
+      - name: Configurar entorno React
+        run: cp .env.example .env
       - name: Compilar frontend React
         run: npm run build

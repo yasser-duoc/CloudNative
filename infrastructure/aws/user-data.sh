@@ -1,9 +1,12 @@
 #!/bin/bash
 # Cloud-init para la instancia EC2 de DigitalFix (Ubuntu 22.04).
 # Instala Docker, clona el repo, crea el .env y levanta las pilas de compose.
-# Los valores AZURE_TENANT_ID / AZURE_API_CLIENT_ID se inyectan al lanzar la instancia.
+# Los valores AZURE_* se insertan al lanzar la instancia; las contraseñas se generan en ella.
 
 set -euo pipefail
+
+AZURE_TENANT_ID='__AZURE_TENANT_ID__'
+AZURE_API_CLIENT_ID='__AZURE_API_CLIENT_ID__'
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -y
@@ -31,28 +34,46 @@ rm -rf CloudNative
 git clone https://github.com/yasser-duoc/CloudNative.git
 cd CloudNative
 
+: "${AZURE_TENANT_ID:?AZURE_TENANT_ID must be configured}"
+: "${AZURE_API_CLIENT_ID:?AZURE_API_CLIENT_ID must be configured}"
+SECRETS_FILE=/etc/digitalfix-secrets.env
+if [ -s "$SECRETS_FILE" ]; then
+  . "$SECRETS_FILE"
+fi
+POSTGRES_USER="${POSTGRES_USER:-digitalfix}"
+POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-$(openssl rand -hex 24)}"
+RABBITMQ_PASSWORD="${RABBITMQ_PASSWORD:-$(openssl rand -hex 24)}"
+RABBITMQ_ERLANG_COOKIE="${RABBITMQ_ERLANG_COOKIE:-$(openssl rand -hex 24)}"
+
+umask 077
+cat > "$SECRETS_FILE" <<EOF
+POSTGRES_USER=${POSTGRES_USER}
+POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+RABBITMQ_PASSWORD=${RABBITMQ_PASSWORD}
+RABBITMQ_ERLANG_COOKIE=${RABBITMQ_ERLANG_COOKIE}
+EOF
+chmod 600 "$SECRETS_FILE"
+
+umask 077
 cat > infrastructure/.env <<EOF
 AZURE_TENANT_ID=${AZURE_TENANT_ID}
 AZURE_API_CLIENT_ID=${AZURE_API_CLIENT_ID}
-POSTGRES_USER=digitalfix
-POSTGRES_PASSWORD=DigitalFix2026!
+POSTGRES_USER=${POSTGRES_USER}
+POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
 RABBITMQ_USER=digitalfix
-RABBITMQ_PASSWORD=DigitalFix2026!
-RABBITMQ_ERLANG_COOKIE=digitalfix-cookie
+RABBITMQ_PASSWORD=${RABBITMQ_PASSWORD}
+RABBITMQ_ERLANG_COOKIE=${RABBITMQ_ERLANG_COOKIE}
+KAFKA_BOOTSTRAP_SERVERS=kafka-1:29092,kafka-2:29092,kafka-3:29092
 EOF
+chmod 600 infrastructure/.env
 
 docker network create digitalfix-net || true
 docker compose -f infrastructure/compose.rabbitmq.yml --env-file infrastructure/.env up -d
-sleep 20
 docker compose -f infrastructure/compose.postgres.yml --env-file infrastructure/.env up -d
 until docker inspect --format='{{.State.Health.Status}}' digitalfix-postgres 2>/dev/null | grep -q healthy; do
   sleep 5
 done
 
-# Kafka (KRaft): advertised.listeners debe apuntar a la IP publica de la instancia.
-TOKEN=$(curl -s -X PUT "http://169.254.169.254/latest/api/token" -H "X-aws-ec2-metadata-token-ttl-seconds: 300")
-IP_PUBLICA=$(curl -s -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/public-ipv4)
-export KAFKA_ADVERTISED_HOST="${IP_PUBLICA}"
 docker compose -f infrastructure/compose.kafka.yml --env-file infrastructure/.env up -d
 sleep 20
 docker compose -f infrastructure/compose.kafka-ui.yml --env-file infrastructure/.env up -d

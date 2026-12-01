@@ -1,7 +1,9 @@
 package com.digitalfix.audit.listener;
 
 import com.digitalfix.audit.domain.WorkOrderEvent;
+import com.digitalfix.audit.config.KafkaConfig;
 import com.digitalfix.audit.service.AuditService;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -21,6 +23,9 @@ class AuditEventListenerTest {
     @Mock
     private AuditService auditService;
 
+    @Mock
+    private KafkaTemplate<String, WorkOrderEvent> kafkaTemplate;
+
     @InjectMocks
     private AuditEventListener listener;
 
@@ -32,9 +37,11 @@ class AuditEventListenerTest {
 
     @Test
     void consumesValidEventAndRecordsIt() {
-        listener.onEvent(event("evt-1", 10L), 0, 42L);
+        WorkOrderEvent event = event("evt-1", 10L);
+        listener.onEvent(event, 0, 42L);
 
-        verify(auditService).record(any(WorkOrderEvent.class));
+        verify(auditService).record(event);
+        verify(kafkaTemplate).send(KafkaConfig.AUDIT_TIMELINE_TOPIC, "evt-1", event);
     }
 
     @Test
@@ -43,6 +50,7 @@ class AuditEventListenerTest {
                 .isInstanceOf(InvalidEventException.class);
 
         verify(auditService, never()).record(any());
+        verify(kafkaTemplate, never()).send(any(String.class), any(String.class), any(WorkOrderEvent.class));
     }
 
     @Test
@@ -51,5 +59,6 @@ class AuditEventListenerTest {
                 .isInstanceOf(InvalidEventException.class);
 
         verify(auditService, never()).record(any());
+        verify(kafkaTemplate, never()).send(any(String.class), any(String.class), any(WorkOrderEvent.class));
     }
 }

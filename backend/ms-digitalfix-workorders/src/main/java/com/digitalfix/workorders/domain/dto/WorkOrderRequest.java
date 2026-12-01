@@ -3,6 +3,8 @@ package com.digitalfix.workorders.domain.dto;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.Positive;
 
 public class WorkOrderRequest {
 
@@ -10,13 +12,22 @@ public class WorkOrderRequest {
     @Size(max = 120)
     private String customerName;
 
+    @NotBlank(message = "customerEmail es obligatorio")
+    @Email
+    @Size(max = 254)
+    private String customerEmail;
+
     @NotNull(message = "serviceId es obligatorio")
     private Long serviceId;
 
+    @Positive(message = "sparePartId debe ser positivo")
+    private Long sparePartId;
+
+    @Positive(message = "sparePartQuantity debe ser mayor que cero")
+    private Integer sparePartQuantity;
+
     @Size(max = 2000)
     private String description;
-
-    private String assignedTo;
 
     public String getCustomerName() {
         return customerName;
@@ -24,6 +35,14 @@ public class WorkOrderRequest {
 
     public void setCustomerName(String customerName) {
         this.customerName = customerName;
+    }
+
+    public String getCustomerEmail() {
+        return customerEmail;
+    }
+
+    public void setCustomerEmail(String customerEmail) {
+        this.customerEmail = customerEmail;
     }
 
     public Long getServiceId() {
@@ -34,6 +53,22 @@ public class WorkOrderRequest {
         this.serviceId = serviceId;
     }
 
+    public Long getSparePartId() {
+        return sparePartId;
+    }
+
+    public void setSparePartId(Long sparePartId) {
+        this.sparePartId = sparePartId;
+    }
+
+    public Integer getSparePartQuantity() {
+        return sparePartQuantity;
+    }
+
+    public void setSparePartQuantity(Integer sparePartQuantity) {
+        this.sparePartQuantity = sparePartQuantity;
+    }
+
     public String getDescription() {
         return description;
     }
@@ -42,11 +77,4 @@ public class WorkOrderRequest {
         this.description = description;
     }
 
-    public String getAssignedTo() {
-        return assignedTo;
-    }
-
-    public void setAssignedTo(String assignedTo) {
-        this.assignedTo = assignedTo;
-    }
 }

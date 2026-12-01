@@ -40,17 +40,15 @@ services:
       JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=55 -XX:InitialRAMPercentage=15 -XX:+UseSerialGC"
       AZURE_TENANT_ID: ${AZURE_TENANT_ID}
       AZURE_API_CLIENT_ID: ${AZURE_API_CLIENT_ID}
-      AUDIT_SERVICE_URL: http://ms-digitalfix-audit:8084
       POSTGRES_JDBC_URL: jdbc:postgresql://postgres:5432/workorders_db
       POSTGRES_USER: ${POSTGRES_USER:-digitalfix}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-digitalfix}
-      SPRING_RABBITMQ_HOST: rabbitmq-1
+      CATALOG_SERVICE_URL: http://ms-digitalfix-catalog:8082
+      SPRING_RABBITMQ_HOST: ${RABBITMQ_HOST:-rabbitmq-1}
       SPRING_RABBITMQ_PORT: 5672
       SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-digitalfix}
       SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-digitalfix}
-      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-    ports:
-      - "8081:8081"
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:-kafka-1:29092,kafka-2:29092,kafka-3:29092}
     mem_limit: 320m
     mem_reservation: 192m
     restart: unless-stopped
@@ -67,8 +65,6 @@ services:
       POSTGRES_JDBC_URL: jdbc:postgresql://postgres:5432/catalog_db
       POSTGRES_USER: ${POSTGRES_USER:-digitalfix}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-digitalfix}
-    ports:
-      - "8082:8082"
     mem_limit: 320m
     mem_reservation: 192m
     restart: unless-stopped
@@ -80,12 +76,10 @@ services:
       context: ../backend/ms-digitalfix-notify
     environment:
       JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=55 -XX:InitialRAMPercentage=15 -XX:+UseSerialGC"
-      SPRING_RABBITMQ_HOST: rabbitmq-1
+      SPRING_RABBITMQ_HOST: ${RABBITMQ_HOST:-rabbitmq-1}
       SPRING_RABBITMQ_PORT: 5672
       SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-digitalfix}
       SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-digitalfix}
-    ports:
-      - "8083:8083"
     mem_limit: 160m
     mem_reservation: 96m
     restart: unless-stopped
@@ -99,12 +93,10 @@ services:
       JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=55 -XX:InitialRAMPercentage=15 -XX:+UseSerialGC"
       AZURE_TENANT_ID: ${AZURE_TENANT_ID}
       AZURE_API_CLIENT_ID: ${AZURE_API_CLIENT_ID}
-      SPRING_RABBITMQ_HOST: rabbitmq-1
+      SPRING_RABBITMQ_HOST: ${RABBITMQ_HOST:-rabbitmq-1}
       SPRING_RABBITMQ_PORT: 5672
       SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-digitalfix}
       SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-digitalfix}
-    ports:
-      - "8086:8086"
     mem_limit: 320m
     mem_reservation: 192m
     restart: unless-stopped
@@ -118,9 +110,7 @@ services:
       JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=55 -XX:InitialRAMPercentage=15 -XX:+UseSerialGC"
       AZURE_TENANT_ID: ${AZURE_TENANT_ID}
       AZURE_API_CLIENT_ID: ${AZURE_API_CLIENT_ID}
-      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-    ports:
-      - "8087:8087"
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:-kafka-1:29092,kafka-2:29092,kafka-3:29092}
     mem_limit: 320m
     mem_reservation: 192m
     restart: unless-stopped
@@ -137,9 +127,7 @@ services:
       POSTGRES_JDBC_URL: jdbc:postgresql://postgres:5432/audit_db
       POSTGRES_USER: ${POSTGRES_USER:-digitalfix}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-digitalfix}
-      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-    ports:
-      - "8084:8084"
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:-kafka-1:29092,kafka-2:29092,kafka-3:29092}
     mem_limit: 256m
     mem_reservation: 160m
     restart: unless-stopped
@@ -156,9 +144,14 @@ services:
       POSTGRES_JDBC_URL: jdbc:postgresql://postgres:5432/report_db
       POSTGRES_USER: ${POSTGRES_USER:-digitalfix}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-digitalfix}
-      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-    ports:
-      - "8085:8085"
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:-kafka-1:29092,kafka-2:29092,kafka-3:29092}
+      SPRING_RABBITMQ_HOST: ${RABBITMQ_HOST:-rabbitmq-1}
+      SPRING_RABBITMQ_PORT: 5672
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-digitalfix}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-digitalfix}
+      REPORTS_DIRECTORY: /var/lib/digitalfix/reports
+    volumes:
+      - report-files:/var/lib/digitalfix/reports
     mem_limit: 256m
     mem_reservation: 160m
     restart: unless-stopped
@@ -168,3 +161,6 @@ services:
 networks:
   digitalfix-net:
     external: true
+
+volumes:
+  report-files:

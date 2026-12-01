@@ -3,6 +3,7 @@ package com.digitalfix.notify.config;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.amqp.core.Binding;
 import org.springframework.amqp.core.BindingBuilder;
+import org.springframework.amqp.core.DirectExchange;
 import org.springframework.amqp.core.ExchangeBuilder;
 import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.core.QueueBuilder;
@@ -16,124 +17,104 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class RabbitMQConfig {
 
-    public static final String EXCHANGE = "digitalfix.workorder.exchange";
-    public static final String DLX = "digitalfix.workorder.dlx";
-
-    public static final String CREATED_QUEUE = "workorder.created.queue";
-    public static final String STATUS_QUEUE = "workorder.status.queue";
-    public static final String COMPLETED_QUEUE = "workorder.completed.queue";
-    public static final String TICKET_QUEUE = "workorder.ticket.queue";
-
-    public static final String CREATED_DLQ = "workorder.created.queue.dlq";
-    public static final String STATUS_DLQ = "workorder.status.queue.dlq";
-    public static final String COMPLETED_DLQ = "workorder.completed.queue.dlq";
-    public static final String TICKET_DLQ = "workorder.ticket.queue.dlq";
-
-    public static final String CREATED_ROUTING_KEY = "workorder.created";
-    public static final String STATUS_ROUTING_KEY = "workorder.status.#";
-    public static final String COMPLETED_ROUTING_KEY = "workorder.completed";
-    public static final String TICKET_ROUTING_KEY = "workorder.created";
+    public static final String DIRECT_EXCHANGE = "cmd.direct";
+    public static final String TOPIC_EXCHANGE = "cmd.topic";
+    public static final String DLX = "cmd.dead.dlx";
+    public static final String EMAIL_QUEUE = "q.cmd.email";
+    public static final String DISPATCH_QUEUE = "q.cmd.dispatch";
+    public static final String REPORT_QUEUE = "q.cmd.report";
+    public static final String EMAIL_DLQ = "q.cmd.email.dlq";
+    public static final String DISPATCH_DLQ = "q.cmd.dispatch.dlq";
+    public static final String REPORT_DLQ = "q.cmd.report.dlq";
 
     @Bean
-    public TopicExchange workOrderExchange() {
-        return ExchangeBuilder.topicExchange(EXCHANGE).durable(true).build();
+    public DirectExchange commandDirectExchange() {
+        return ExchangeBuilder.directExchange(DIRECT_EXCHANGE).durable(true).build();
     }
 
     @Bean
-    public TopicExchange workOrderDlx() {
-        return ExchangeBuilder.topicExchange(DLX).durable(true).build();
+    public TopicExchange commandTopicExchange() {
+        return ExchangeBuilder.topicExchange(TOPIC_EXCHANGE).durable(true).build();
     }
 
     @Bean
-    public Queue createdQueue() {
-        return QueueBuilder.durable(CREATED_QUEUE)
-                .deadLetterExchange(DLX)
-                .deadLetterRoutingKey(CREATED_DLQ)
-                .build();
+    public DirectExchange deadLetterExchange() {
+        return ExchangeBuilder.directExchange(DLX).durable(true).build();
     }
 
     @Bean
-    public Queue statusQueue() {
-        return QueueBuilder.durable(STATUS_QUEUE)
-                .deadLetterExchange(DLX)
-                .deadLetterRoutingKey(STATUS_DLQ)
-                .build();
+    public Queue emailQueue() {
+        return QueueBuilder.durable(EMAIL_QUEUE).deadLetterExchange(DLX).deadLetterRoutingKey(EMAIL_DLQ).build();
     }
 
     @Bean
-    public Queue completedQueue() {
-        return QueueBuilder.durable(COMPLETED_QUEUE)
-                .deadLetterExchange(DLX)
-                .deadLetterRoutingKey(COMPLETED_DLQ)
-                .build();
+    public Queue dispatchQueue() {
+        return QueueBuilder.durable(DISPATCH_QUEUE).deadLetterExchange(DLX).deadLetterRoutingKey(DISPATCH_DLQ).build();
     }
 
     @Bean
-    public Queue ticketQueue() {
-        return QueueBuilder.durable(TICKET_QUEUE)
-                .deadLetterExchange(DLX)
-                .deadLetterRoutingKey(TICKET_DLQ)
-                .build();
+    public Queue reportQueue() {
+        return QueueBuilder.durable(REPORT_QUEUE).deadLetterExchange(DLX).deadLetterRoutingKey(REPORT_DLQ).build();
     }
 
     @Bean
-    public Queue createdDlq() {
-        return QueueBuilder.durable(CREATED_DLQ).build();
+    public Queue emailDlq() {
+        return QueueBuilder.durable(EMAIL_DLQ).build();
     }
 
     @Bean
-    public Queue statusDlq() {
-        return QueueBuilder.durable(STATUS_DLQ).build();
+    public Queue dispatchDlq() {
+        return QueueBuilder.durable(DISPATCH_DLQ).build();
     }
 
     @Bean
-    public Queue completedDlq() {
-        return QueueBuilder.durable(COMPLETED_DLQ).build();
+    public Queue reportDlq() {
+        return QueueBuilder.durable(REPORT_DLQ).build();
     }
 
     @Bean
-    public Queue ticketDlq() {
-        return QueueBuilder.durable(TICKET_DLQ).build();
+    public Binding emailDirectBinding(Queue emailQueue, DirectExchange commandDirectExchange) {
+        return BindingBuilder.bind(emailQueue).to(commandDirectExchange).with("email.send");
     }
 
     @Bean
-    public Binding createdBinding(Queue createdQueue, TopicExchange workOrderExchange) {
-        return BindingBuilder.bind(createdQueue).to(workOrderExchange).with(CREATED_ROUTING_KEY);
+    public Binding emailTopicBinding(Queue emailQueue, TopicExchange commandTopicExchange) {
+        return BindingBuilder.bind(emailQueue).to(commandTopicExchange).with("email.*");
     }
 
     @Bean
-    public Binding statusBinding(Queue statusQueue, TopicExchange workOrderExchange) {
-        return BindingBuilder.bind(statusQueue).to(workOrderExchange).with(STATUS_ROUTING_KEY);
+    public Binding dispatchDirectBinding(Queue dispatchQueue, DirectExchange commandDirectExchange) {
+        return BindingBuilder.bind(dispatchQueue).to(commandDirectExchange).with("dispatch.ticket");
     }
 
     @Bean
-    public Binding completedBinding(Queue completedQueue, TopicExchange workOrderExchange) {
-        return BindingBuilder.bind(completedQueue).to(workOrderExchange).with(COMPLETED_ROUTING_KEY);
+    public Binding dispatchTopicBinding(Queue dispatchQueue, TopicExchange commandTopicExchange) {
+        return BindingBuilder.bind(dispatchQueue).to(commandTopicExchange).with("dispatch.#");
     }
 
     @Bean
-    public Binding ticketBinding(Queue ticketQueue, TopicExchange workOrderExchange) {
-        return BindingBuilder.bind(ticketQueue).to(workOrderExchange).with(TICKET_ROUTING_KEY);
+    public Binding reportDirectBinding(Queue reportQueue, DirectExchange commandDirectExchange) {
+        return BindingBuilder.bind(reportQueue).to(commandDirectExchange).with("report.gen");
     }
 
     @Bean
-    public Binding createdDlqBinding(Queue createdDlq, TopicExchange workOrderDlx) {
-        return BindingBuilder.bind(createdDlq).to(workOrderDlx).with(CREATED_DLQ);
+    public Binding reportTopicBinding(Queue reportQueue, TopicExchange commandTopicExchange) {
+        return BindingBuilder.bind(reportQueue).to(commandTopicExchange).with("report.*");
     }
 
     @Bean
-    public Binding statusDlqBinding(Queue statusDlq, TopicExchange workOrderDlx) {
-        return BindingBuilder.bind(statusDlq).to(workOrderDlx).with(STATUS_DLQ);
+    public Binding emailDlqBinding(Queue emailDlq, DirectExchange deadLetterExchange) {
+        return BindingBuilder.bind(emailDlq).to(deadLetterExchange).with(EMAIL_DLQ);
     }
 
     @Bean
-    public Binding completedDlqBinding(Queue completedDlq, TopicExchange workOrderDlx) {
-        return BindingBuilder.bind(completedDlq).to(workOrderDlx).with(COMPLETED_DLQ);
+    public Binding dispatchDlqBinding(Queue dispatchDlq, DirectExchange deadLetterExchange) {
+        return BindingBuilder.bind(dispatchDlq).to(deadLetterExchange).with(DISPATCH_DLQ);
     }
 
     @Bean
-    public Binding ticketDlqBinding(Queue ticketDlq, TopicExchange workOrderDlx) {
-        return BindingBuilder.bind(ticketDlq).to(workOrderDlx).with(TICKET_DLQ);
+    public Binding reportDlqBinding(Queue reportDlq, DirectExchange deadLetterExchange) {
+        return BindingBuilder.bind(reportDlq).to(deadLetterExchange).with(REPORT_DLQ);
     }
 
     @Bean

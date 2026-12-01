@@ -106,4 +106,26 @@ class CatalogServiceTest {
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("404");
     }
+
+    @Test
+    void consumesStockAtomicallyWhenAvailable() {
+        when(sparePartRepository.consumeStock(3L, 2)).thenReturn(1);
+
+        service.consumeSparePartStock(3L, 2);
+
+        verify(sparePartRepository).consumeStock(3L, 2);
+    }
+
+    @Test
+    void rejectsConsumptionWhenStockIsInsufficient() {
+        SparePart part = new SparePart();
+        part.setId(3L);
+        part.setStock(1);
+        when(sparePartRepository.consumeStock(3L, 2)).thenReturn(0);
+        when(sparePartRepository.findById(3L)).thenReturn(Optional.of(part));
+
+        assertThatThrownBy(() -> service.consumeSparePartStock(3L, 2))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("409");
+    }
 }

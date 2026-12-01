@@ -7,6 +7,9 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.SequenceGenerator;
 import jakarta.persistence.Table;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.PositiveOrZero;
 
 import java.math.BigDecimal;
 
@@ -19,12 +22,16 @@ public class SparePart {
     @SequenceGenerator(name = "spare_part_seq", sequenceName = "SPARE_PART_SEQ", allocationSize = 1)
     private Long id;
 
+    @NotBlank
     @Column(name = "NAME", nullable = false, length = 150)
     private String name;
 
+    @NotBlank
     @Column(name = "SKU", nullable = false, length = 50, unique = true)
     private String sku;
 
+    @NotNull
+    @PositiveOrZero
     @Column(name = "STOCK", nullable = false)
     private Integer stock = 0;
 

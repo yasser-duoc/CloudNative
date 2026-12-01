@@ -43,7 +43,7 @@ class WorkOrderNotificationListenerTest {
 
     @Test
     void acksMessageWhenNotificationSucceeds() throws IOException {
-        listener.onWorkOrderCreated(validEvent(), channel, 5L);
+        listener.onWorkOrderEvent(validEvent(), channel, 5L);
 
         verify(notificationService).sendEmail(any());
         verify(notificationService).sendPush(any());
@@ -53,7 +53,10 @@ class WorkOrderNotificationListenerTest {
 
     @Test
     void completedQueueSendsEmailOnlyAndAcks() throws IOException {
-        listener.onWorkOrderCompleted(validEvent(), channel, 7L);
+        WorkOrderEvent completed = new WorkOrderEvent(
+                "evt-1", "WORK_ORDER_CLOSED", 10L, "CERRADA",
+                "Cliente Test", "cliente@test.cl", "tester@digitalfix.cl", Instant.now());
+        listener.onWorkOrderEvent(completed, channel, 7L);
 
         verify(notificationService).sendEmail(any());
         verify(notificationService, never()).sendPush(any());
@@ -66,7 +69,7 @@ class WorkOrderNotificationListenerTest {
                 null, "WORK_ORDER_CREATED", 10L, "CREADA",
                 "Cliente Test", "cliente@test.cl", "tester@digitalfix.cl", Instant.now());
 
-        listener.onWorkOrderCreated(invalid, channel, 9L);
+        listener.onWorkOrderEvent(invalid, channel, 9L);
 
         verify(channel).basicNack(9L, false, false);
         verify(channel, never()).basicAck(9L, false);
@@ -78,7 +81,7 @@ class WorkOrderNotificationListenerTest {
         doThrow(new RecoverableMessagingException("email no disponible"))
                 .when(notificationService).sendEmail(any());
 
-        assertThatThrownBy(() -> listener.onWorkOrderCreated(validEvent(), channel, 11L))
+        assertThatThrownBy(() -> listener.onWorkOrderEvent(validEvent(), channel, 11L))
                 .isInstanceOf(RecoverableMessagingException.class);
 
         verify(channel, never()).basicAck(11L, false);

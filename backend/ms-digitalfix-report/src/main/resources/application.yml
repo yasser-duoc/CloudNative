@@ -34,9 +34,25 @@ spring:
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
       properties:
-        spring.json.trusted.packages: "*"
+        spring.json.trusted.packages: "com.digitalfix.report.domain"
         spring.json.use.type.headers: false
         spring.json.value.default.type: com.digitalfix.report.domain.WorkOrderEvent
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:digitalfix}
+    password: ${RABBITMQ_PASSWORD:digitalfix}
+    listener:
+      simple:
+        default-requeue-rejected: false
+        retry:
+          enabled: true
+          max-attempts: 3
+          initial-interval: 1000
+          multiplier: 2
+digitalfix:
+  reports:
+    directory: ${REPORTS_DIRECTORY:reports}
 management:
   endpoints:
     web:

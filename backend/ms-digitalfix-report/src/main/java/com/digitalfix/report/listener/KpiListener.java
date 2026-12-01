@@ -11,11 +11,11 @@ import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.stereotype.Component;
 
 /**
- * Consumidor del topic {@code workorder.kpi}: alimenta los KPIs de órdenes de
+ * Consumidor del topic {@code workorders.events}: alimenta los KPIs de órdenes de
  * trabajo. Al ser un log, el grupo puede reprocesar el historial (replay).
  *
  * <p>Política de errores: payload validado antes de procesar; un evento
- * defectuoso se reintenta y termina en {@code workorder.kpi.DLT}.</p>
+ * defectuoso se reintenta y termina en {@code workorders.events.ms-digitalfix-report.DLT}.</p>
  */
 @Component
 public class KpiListener {

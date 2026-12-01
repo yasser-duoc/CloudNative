@@ -31,24 +31,24 @@ public class TicketGenerationListener {
         this.ticketGenerationService = ticketGenerationService;
     }
 
-    @RabbitListener(queues = RabbitMQConfig.TICKET_QUEUE)
-    public void onWorkOrderCreated(WorkOrderEvent event, Channel channel,
-                                   @Header(name = AmqpHeaders.DELIVERY_TAG) long deliveryTag) throws IOException {
+    @RabbitListener(queues = RabbitMQConfig.DISPATCH_QUEUE)
+    public void onWorkOrderAssigned(WorkOrderEvent event, Channel channel,
+                                    @Header(name = AmqpHeaders.DELIVERY_TAG) long deliveryTag) throws IOException {
         try {
             validate(event);
-            log.info("Mensaje recibido en '{}': {}", RabbitMQConfig.TICKET_QUEUE, event.eventId());
+            log.info("Mensaje recibido en '{}': {}", RabbitMQConfig.DISPATCH_QUEUE, event.eventId());
 
             ticketGenerationService.generate(event);
 
             channel.basicAck(deliveryTag, false);
-            log.debug("ACK del mensaje {} en {}", event.eventId(), RabbitMQConfig.TICKET_QUEUE);
+            log.debug("ACK del mensaje {} en {}", event.eventId(), RabbitMQConfig.DISPATCH_QUEUE);
         } catch (RecoverableMessagingException ex) {
             log.warn("Error transitorio generando ticket para {}: {} (será reintentado y luego derivado a DLQ)",
                     event == null ? null : event.eventId(), ex.getMessage());
             throw ex;
         } catch (InvalidMessageException ex) {
             log.error("Mensaje inválido en {} ({}): enviado a DLQ. Payload: {}",
-                    RabbitMQConfig.TICKET_QUEUE, ex.getMessage(), event);
+                    RabbitMQConfig.DISPATCH_QUEUE, ex.getMessage(), event);
             channel.basicNack(deliveryTag, false, false);
         }
     }

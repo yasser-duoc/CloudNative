@@ -17,7 +17,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.bind.annotation.RequestHeader;
 
 import java.util.List;
 import java.time.Instant;
@@ -35,9 +34,8 @@ public class WorkOrderController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public WorkOrderResponse create(@Valid @RequestBody WorkOrderRequest request,
-                                    @AuthenticationPrincipal Jwt jwt,
-                                    @RequestHeader(value = "Authorization", required = false) String authorization) {
-        return service.create(request, actor(jwt), authorization);
+                                    @AuthenticationPrincipal Jwt jwt) {
+        return service.create(request, actor(jwt));
     }
 
     @GetMapping
@@ -55,9 +53,8 @@ public class WorkOrderController {
     @PutMapping("/{id}/status")
     public WorkOrderResponse updateStatus(@PathVariable Long id,
                                           @RequestBody StatusUpdateRequest request,
-                                          @AuthenticationPrincipal Jwt jwt,
-                                          @RequestHeader(value = "Authorization", required = false) String authorization) {
-        return service.updateStatus(id, request.status(), actor(jwt), authorization);
+                                          @AuthenticationPrincipal Jwt jwt) {
+        return service.updateStatus(id, request.status(), actor(jwt), jwt.getTokenValue());
     }
 
     public record StatusUpdateRequest(WorkOrderStatus status) {

@@ -24,7 +24,7 @@ public record TopicRequest(
         @Positive(message = "La retención en milisegundos debe ser positiva")
         Long retentionMs,
 
-        @Pattern(regexp = "delete|compact",
-                message = "La política de limpieza debe ser delete o compact")
+        @Pattern(regexp = "delete|compact|compact,delete|delete,compact",
+                message = "La política de limpieza debe ser delete, compact o ambas")
         String cleanupPolicy) {
 }

@@ -4,6 +4,9 @@ import com.digitalfix.catalog.domain.ServiceItem;
 import com.digitalfix.catalog.domain.SparePart;
 import com.digitalfix.catalog.service.CatalogService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -73,10 +76,19 @@ public class CatalogController {
     }
 
     @PatchMapping("/spareparts/{id}/stock")
-    public SparePart updateStock(@PathVariable Long id, @RequestBody StockUpdateRequest request) {
+    public SparePart updateStock(@PathVariable Long id, @Valid @RequestBody StockUpdateRequest request) {
         return service.updateSparePartStock(id, request.stock());
     }
 
-    public record StockUpdateRequest(Integer stock) {
+    @PatchMapping("/spareparts/{id}/consume")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void consumeStock(@PathVariable Long id, @Valid @RequestBody StockConsumptionRequest request) {
+        service.consumeSparePartStock(id, request.quantity());
+    }
+
+    public record StockUpdateRequest(@NotNull @PositiveOrZero Integer stock) {
+    }
+
+    public record StockConsumptionRequest(@NotNull @Positive Integer quantity) {
     }
 }

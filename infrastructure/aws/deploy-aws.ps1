@@ -1,6 +1,6 @@
 # Despliegue de DigitalFix en AWS EC2 (un solo comando).
 # Uso:
-#   .\deploy-aws.ps1 -TenantId "<TENANT_ID>" -ApiClientId "<API_CLIENT_ID>"
+#   .\deploy-aws.ps1 -TenantId "<TENANT_ID>" -ApiClientId "<API_CLIENT_ID>" -AdminCidr "203.0.113.10/32"
 #
 # Requisitos: `aws sts get-caller-identity` debe funcionar (sesion valida, region us-east-1).
 # Costos aproximados (us-east-1, solo mientras la instancia corre):
@@ -11,13 +11,14 @@
 param(
     [Parameter(Mandatory = $true)][string]$TenantId,
     [Parameter(Mandatory = $true)][string]$ApiClientId,
-    [string]$InstanceType = "t3.medium",
+    [Parameter(Mandatory = $true)][string]$AdminCidr,
+    [string]$InstanceType = "t3.xlarge",
     [string]$Region = "us-east-1"
 )
 
 $ErrorActionPreference = "Stop"
 $Key  = "digitalfix-key"
-$Sg   = "digitalfix-sg"
+$Sg   = "digitalfix-sg-v2"
 $Ami  = "resolve:ssm:/aws/service/canonical/ubuntu/server/22.04/stable/current/amd64/hvm/ebs-gp2/ami-id"
 
 Write-Host "== 1/5 Validando sesion AWS..."
@@ -28,15 +29,19 @@ if (-not (Test-Path "$PSScriptRoot\digitalfix-key.pem")) {
     aws ec2 create-key-pair --region $Region --key-name $Key --query "KeyMaterial" --output text | Out-File -Encoding ascii "$PSScriptRoot\digitalfix-key.pem"
 }
 $sgId = aws ec2 describe-security-groups --region $Region --group-names $Sg --query "SecurityGroups[0].GroupId" --output text 2>$null
-if (-not $sgId) {
+if (-not $sgId -or $sgId -eq "None") {
     $sgId = aws ec2 create-security-group --region $Region --group-name $Sg --description "DigitalFix demo" --query "GroupId" --output text
-    foreach ($port in @(22, 3000, 8080, 8081, 8082, 8083, 8084, 8085, 8086, 8087, 15672, 9092, 8090)) {
+    foreach ($port in @(22, 15672, 8090)) {
+        aws ec2 authorize-security-group-ingress --region $Region --group-id $sgId --protocol tcp --port $port --cidr $AdminCidr | Out-Null
+    }
+    foreach ($port in @(3000, 8080)) {
         aws ec2 authorize-security-group-ingress --region $Region --group-id $sgId --protocol tcp --port $port --cidr 0.0.0.0/0 | Out-Null
     }
 }
 
 Write-Host "== 3/5 Lanzando instancia $InstanceType (esto no se repite)..."
 $UserData = Get-Content "$PSScriptRoot\user-data.sh" -Raw
+$UserData = $UserData.Replace("__AZURE_TENANT_ID__", $TenantId).Replace("__AZURE_API_CLIENT_ID__", $ApiClientId)
 $UserDataB64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($UserData))
 $InstanceId = aws ec2 run-instances --region $Region `
     --image-id $Ami --instance-type $InstanceType --key-name $Key --security-group-ids $sgId `

@@ -1,6 +1,7 @@
 package com.digitalfix.workorders.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.amqp.core.DirectExchange;
 import org.springframework.amqp.core.ExchangeBuilder;
 import org.springframework.amqp.core.TopicExchange;
 import org.springframework.amqp.support.converter.Jackson2JavaTypeMapper;
@@ -12,15 +13,20 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class RabbitMQConfig {
 
-    public static final String EXCHANGE = "digitalfix.workorder.exchange";
-
-    public static final String CREATED_ROUTING_KEY = "workorder.created";
-    public static final String STATUS_ROUTING_KEY = "workorder.status";
-    public static final String COMPLETED_ROUTING_KEY = "workorder.completed";
+    public static final String DIRECT_EXCHANGE = "cmd.direct";
+    public static final String TOPIC_EXCHANGE = "cmd.topic";
+    public static final String EMAIL_ROUTING_KEY = "email.send";
+    public static final String DISPATCH_ROUTING_KEY = "dispatch.ticket";
+    public static final String REPORT_ROUTING_KEY = "report.gen";
 
     @Bean
-    public TopicExchange workOrderExchange() {
-        return ExchangeBuilder.topicExchange(EXCHANGE).durable(true).build();
+    public DirectExchange commandDirectExchange() {
+        return ExchangeBuilder.directExchange(DIRECT_EXCHANGE).durable(true).build();
+    }
+
+    @Bean
+    public TopicExchange commandTopicExchange() {
+        return ExchangeBuilder.topicExchange(TOPIC_EXCHANGE).durable(true).build();
     }
 
     @Bean
